@@ -182,17 +182,20 @@ app.get('/api/auth/me', authenticate, (req, res) => {
 app.post('/api/inquiries', publicLimiter, requireTrustedOrigin, async (req, res, next) => {
   try {
     const data = parseBody(inquirySchema, req.body);
-    const { rows } = await pool.query(
-      `INSERT INTO public.crm_inquiries (name, email, phone, user_type, category, message)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id, name, email, phone, user_type AS "userType", category, status, created_at AS "createdAt"`,
-      [data.name, data.email, data.phone, data.userType, data.category, data.message],
-    );
-    await pool.query(
-      'INSERT INTO public.crm_activities (inquiry_id, summary) VALUES ($1, $2)',
-      [rows[0].id, 'Inquiry received'],
-    );
-    return res.status(201).json({ success: true, data: rows[0] });
+    const inquiry = await inTransaction(async (client) => {
+      const { rows } = await client.query(
+        `INSERT INTO public.crm_inquiries (name, email, phone, user_type, category, message)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, name, email, phone, user_type AS "userType", category, status, created_at AS "createdAt"`,
+        [data.name, data.email, data.phone, data.userType, data.category, data.message],
+      );
+      await client.query(
+        'INSERT INTO public.crm_activities (inquiry_id, summary) VALUES ($1, $2)',
+        [rows[0].id, 'Inquiry received'],
+      );
+      return rows[0];
+    });
+    return res.status(201).json({ success: true, data: inquiry });
   } catch (error) {
     return next(error);
   }

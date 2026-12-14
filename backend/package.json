@@ -11,6 +11,7 @@
     "start": "node src/server.js",
     "admin:create": "node scripts/create-admin.js",
     "db:migrate": "node scripts/db-migrate.js",
+    "test": "vitest run",
     "lint": "eslint src scripts"
   },
   "dependencies": {
@@ -27,8 +28,12 @@
     "zod": "^4.1.12"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite-socket": "^0.3.4",
     "@eslint/js": "^10.0.1",
     "eslint": "^10.14.0",
-    "globals": "^17.14.0"
+    "globals": "^17.14.0",
+    "supertest": "^7.3.2",
+    "vitest": "^4.1.12"
   }
 }

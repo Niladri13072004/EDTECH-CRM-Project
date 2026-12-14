@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpenCheck, CalendarDays,
@@ -155,7 +155,7 @@ function ProtectedRoute() {
   return <Dashboard admin={admin} />;
 }
 
-function Dashboard({ admin }) {
+export function Dashboard({ admin }) {
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState([]);
   const [stats, setStats] = useState({ total: 0, new: 0, in_progress: 0, resolved: 0 });
@@ -163,6 +163,7 @@ function Dashboard({ admin }) {
   const [meta, setMeta] = useState({ page: 1, pageSize: 20, total: 0, totalPages: 0 });
   const [query, setQuery] = useState(params.get('search') ?? '');
   const [selected, setSelected] = useState(null);
+  const drawerVersion = useRef(0);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const navigate = useNavigate();
@@ -201,20 +202,28 @@ function Dashboard({ admin }) {
   };
 
   const openDetails = async (id) => {
-    try { setSelected((await api(`/inquiries/${id}`)).data); }
+    const version = ++drawerVersion.current;
+    try {
+      const result = await api(`/inquiries/${id}`);
+      if (drawerVersion.current === version) setSelected(result.data);
+    }
     catch (error) { setMessage(error.message); }
   };
 
   const updateWorkflow = async (id, values) => {
+    const version = drawerVersion.current;
     const result = await api(`/inquiries/${id}`, { method: 'PATCH', body: jsonBody(values) });
-    setSelected((current) => ({ ...current, ...result.data }));
+    const details = await api(`/inquiries/${id}`);
+    if (drawerVersion.current === version) setSelected((current) => current?.id === id ? details.data : current);
     await load();
     return result.data;
   };
 
   const addNote = async (id, body) => {
+    const version = drawerVersion.current;
     await api(`/inquiries/${id}/notes`, { method: 'POST', body: jsonBody({ body }) });
-    await openDetails(id);
+    const details = await api(`/inquiries/${id}`);
+    if (drawerVersion.current === version) setSelected((current) => current?.id === id ? details.data : current);
     await load();
   };
 
@@ -269,7 +278,7 @@ function Dashboard({ admin }) {
       </section>
       <div className="dashboard-foot"><span><Check size={14} /> Changes save as you go</span><span>Inquiry Desk <i>·</i> {new Date().getFullYear()}</span></div>
     </main>
-    {selected && <InquiryDrawer inquiry={selected} admins={admins} onClose={() => setSelected(null)} onUpdate={updateWorkflow} onAddNote={addNote} />}
+    {selected && <InquiryDrawer inquiry={selected} admins={admins} onClose={() => { drawerVersion.current += 1; setSelected(null); }} onUpdate={updateWorkflow} onAddNote={addNote} />}
   </div>;
 }
 
