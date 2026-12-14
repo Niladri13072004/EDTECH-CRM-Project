@@ -216,13 +216,13 @@ app.get('/api/inquiries', authenticate, async (req, res, next) => {
       filters.push(`(name ILIKE $${values.length} ESCAPE E'\\\\' OR phone ILIKE $${values.length} ESCAPE E'\\\\')`);
     }
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
-    const orderBy = req.query.sortBy === 'name' ? 'name ASC, created_at DESC' : 'created_at DESC';
+    const orderBy = req.query.sortBy === 'name' ? 'i.name ASC, i.created_at DESC, i.id' : 'i.created_at DESC, i.id';
     const count = await pool.query(`SELECT count(*)::int AS total FROM public.crm_inquiries ${where}`, values);
     const total = count.rows[0].total;
     const offset = (page - 1) * pageSize;
     const rows = await pool.query(
       `SELECT i.id, i.name, i.email, i.phone, i.user_type AS "userType", i.category,
-              i.status, i.created_at AS "createdAt", i.follow_up_date AS "followUpDate",
+              i.status, i.created_at AS "createdAt", i.follow_up_date::text AS "followUpDate",
               a.email AS "assignedAdminEmail"
        FROM public.crm_inquiries i
        LEFT JOIN public.crm_admins a ON a.id = i.assigned_admin_id
@@ -285,7 +285,7 @@ app.get('/api/inquiries/:id', authenticate, async (req, res, next) => {
       pool.query(
         `SELECT i.id, i.name, i.email, i.phone, i.user_type AS "userType", i.category, i.message,
                 i.status, i.assigned_admin_id AS "assignedAdminId", a.email AS "assignedAdminEmail",
-                i.follow_up_date AS "followUpDate", i.follow_up_outcome AS "followUpOutcome",
+                i.follow_up_date::text AS "followUpDate", i.follow_up_outcome AS "followUpOutcome",
                 i.created_at AS "createdAt", i.updated_at AS "updatedAt"
          FROM public.crm_inquiries i LEFT JOIN public.crm_admins a ON a.id = i.assigned_admin_id
          WHERE i.id = $1`, [req.params.id],
@@ -324,7 +324,7 @@ app.patch('/api/inquiries/:id', authenticate, requireTrustedOrigin, async (req, 
   try {
     const data = parseBody(workflowSchema, req.body);
     const outcome = await inTransaction(async (client) => {
-      const selected = await client.query('SELECT * FROM public.crm_inquiries WHERE id = $1 FOR UPDATE', [req.params.id]);
+      const selected = await client.query('SELECT *, follow_up_date::text AS previous_date FROM public.crm_inquiries WHERE id = $1 FOR UPDATE', [req.params.id]);
       const current = selected.rows[0];
       if (!current) throw httpError(404, 'Inquiry not found.');
       const set = [];
@@ -337,13 +337,13 @@ app.patch('/api/inquiries/:id', authenticate, requireTrustedOrigin, async (req, 
       };
       if (Object.hasOwn(data, 'status')) add('status', data.status, current.status, 'Status');
       if (Object.hasOwn(data, 'assignedAdminId')) add('assigned_admin_id', data.assignedAdminId, current.assigned_admin_id, 'Assignment');
-      if (Object.hasOwn(data, 'followUpDate')) add('follow_up_date', data.followUpDate, current.follow_up_date?.toISOString?.().slice(0, 10) ?? current.follow_up_date, 'Follow-up date');
+      if (Object.hasOwn(data, 'followUpDate')) add('follow_up_date', data.followUpDate, current.previous_date, 'Follow-up date');
       if (Object.hasOwn(data, 'followUpOutcome')) add('follow_up_outcome', data.followUpOutcome, current.follow_up_outcome, 'Follow-up outcome');
       values.push(req.params.id);
       const updated = await client.query(
         `UPDATE public.crm_inquiries SET ${set.join(', ')} WHERE id = $${values.length}
          RETURNING id, name, email, phone, user_type AS "userType", category, message, status,
-           assigned_admin_id AS "assignedAdminId", follow_up_date AS "followUpDate",
+           assigned_admin_id AS "assignedAdminId", follow_up_date::text AS "followUpDate",
            follow_up_outcome AS "followUpOutcome", created_at AS "createdAt", updated_at AS "updatedAt"`,
         values,
       );

@@ -9,3 +9,5 @@ coverage/
 Thumbs.db
 .vercel/
 .playwright-cli/
+
+backend/certs/*.crt
